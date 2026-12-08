@@ -2,13 +2,18 @@
 
 今日日程是 Windows WPF 桌面小组件。核心标签固定提供日程，插件提供栏目、操作和日程条目。
 
+Windows x64 压缩包可在 [GitHub Releases](https://github.com/ToiletWater1234/today-schedule/releases/tag/v1.0.2) 下载。解压整个目录后打开 `TodaySchedule.exe`。
+
+## v1.0.2 学习通附件解析修复
+
+- 修复学习通作业的文档附件在调用 DeepSeek 生成答案时引用格式错误、导致 HTTP 400 的问题。
+- 区分附件上传、附件引用和模型认证错误。大模型设置增加 DeepSeek「测试连接」，用于检查密钥。
+
 ## v1.0.1 Bug 修复与功能更新
 
 - 修复 XCPC 在未导入刷题计划时跳过提交同步的问题。QOJ 登录后可识别并绑定当前账号，也能识别站点的 `AC ✓` 通过标记。
 - 新增 QOJ、洛谷和牛客的账号绑定与公开赛历支持。各平台的个人提交和公开赛历状态分别显示在「绑定OJ」的对应账号下方。
 - 调整展开与收起按钮的方向。展开箭头朝外，收起箭头朝内。
-
-Windows x64 压缩包可在 [GitHub Releases](https://github.com/ToiletWater1234/today-schedule/releases/tag/v1.0.1) 下载。解压整个目录后打开 `TodaySchedule.exe`。
 
 ## 插件入口
 

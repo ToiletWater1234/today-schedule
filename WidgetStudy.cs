@@ -126,6 +126,12 @@ namespace ReviewWidget
             };
             DockPanel.SetDock(folder, Dock.Left);
             actions.Children.Add(folder);
+            var test = ButtonFor("测试连接");
+            test.Visibility = (string)provider.SelectedItem == "DeepSeek" ? Visibility.Visible : Visibility.Collapsed;
+            provider.SelectionChanged += (s, e) =>
+                test.Visibility = (string)provider.SelectedItem == "DeepSeek" ? Visibility.Visible : Visibility.Collapsed;
+            DockPanel.SetDock(test, Dock.Left);
+            actions.Children.Add(test);
             var cancel = ButtonFor("取消");
             cancel.IsCancel = true;
             DockPanel.SetDock(cancel, Dock.Right);
@@ -135,24 +141,49 @@ namespace ReviewWidget
             DockPanel.SetDock(save, Dock.Right);
             actions.Children.Add(save);
             body.Children.Add(actions);
-            save.Click += async (s, e) =>
+            Func<ModelSettings> readSettings = () =>
             {
+                string chosen = (string)provider.SelectedItem;
+                var settings = ModelSettings.Preset(chosen);
+                settings.Enabled = enabled.IsChecked == true;
+                if (chosen == ModelSettings.Providers[3])
+                {
+                    settings.Endpoint = endpoint.Text.Trim().TrimEnd('/');
+                    settings.Model = model.Text.Trim();
+                    if (settings.Endpoint.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                        settings.Endpoint += "/chat/completions";
+                }
+                string entered = key.Password.Trim();
+                if (entered.Length > 0)
+                    settings.SetKey(entered);
+                else if (chosen == studySettings.Provider && settings.Endpoint == studySettings.Endpoint)
+                    settings.EncryptedKey = studySettings.EncryptedKey;
+                return settings;
+            };
+            test.Click += async (s, e) =>
+            {
+                test.IsEnabled = save.IsEnabled = provider.IsEnabled = key.IsEnabled = false;
+                error.Foreground = Muted;
+                error.Text = "正在检查 DeepSeek 账号认证…";
                 try
                 {
-                    string chosen = (string)provider.SelectedItem;
-                    var settings = ModelSettings.Preset(chosen);
-                    settings.Enabled = enabled.IsChecked == true;
-                    if (chosen == ModelSettings.Providers[3])
-                    {
-                        settings.Endpoint = endpoint.Text.Trim().TrimEnd('/');
-                        settings.Model = model.Text.Trim();
-                        if (settings.Endpoint.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
-                            settings.Endpoint += "/chat/completions";
-                    }
-                    if (key.Password.Trim().Length > 0)
-                        settings.SetKey(key.Password.Trim());
-                    else if (chosen == studySettings.Provider && settings.Endpoint == studySettings.Endpoint)
-                        settings.EncryptedKey = studySettings.EncryptedKey;
+                    await StudySolutions.CheckConnectionAsync(readSettings());
+                    error.Foreground = Accent;
+                    error.Text = "DeepSeek 认证通过。";
+                }
+                catch (Exception ex)
+                {
+                    error.Foreground = ErrorColor;
+                    error.Text = StudySolutions.DescribeRequestFailure(ex);
+                }
+                finally { test.IsEnabled = save.IsEnabled = provider.IsEnabled = key.IsEnabled = true; }
+            };
+            save.Click += async (s, e) =>
+            {
+                error.Foreground = ErrorColor;
+                try
+                {
+                    var settings = readSettings();
                     if (settings.Enabled || !string.IsNullOrEmpty(settings.EncryptedKey))
                     {
                         var address = settings.Address();
@@ -327,7 +358,7 @@ namespace ReviewWidget
             catch (Exception ex)
             {
                 record.Status = "failed";
-                record.Problem = ex is IOException ? ex.Message : "模型请求中断。自动重试已停止，以免重复计费。";
+                record.Problem = StudySolutions.DescribeRequestFailure(ex);
                 studyStore.Save(item, record);
                 return;
             }
@@ -408,8 +439,28 @@ namespace ReviewWidget
             else if (manual && record != null && (record.Status == "failed" || record.Status == "requested") && !busy)
             {
                 var retry = ButtonFor("重试解析");
-                retry.Click += (sender, args) =>
+                retry.Click += async (sender, args) =>
                 {
+                    var settings = studySettings;
+                    if (settings != null && StudySolutions.CanCheckConnection(settings))
+                    {
+                        retry.IsEnabled = false;
+                        try { await StudySolutions.CheckConnectionAsync(settings); }
+                        catch (Exception ex)
+                        {
+                            if (ReferenceEquals(settings, studySettings) && ReferenceEquals(record, studyStore.Load(item)))
+                            {
+                                record.Status = "failed";
+                                record.Problem = StudySolutions.DescribeRequestFailure(ex);
+                                studyStore.Save(item, record);
+                                StudyViewChanged();
+                            }
+                            return;
+                        }
+                        finally { retry.IsEnabled = true; }
+                        if (!ReferenceEquals(settings, studySettings) || !ReferenceEquals(record, studyStore.Load(item)))
+                            return;
+                    }
                     if (MessageBox.Show(this, "重新请求模型可能再次计费。现在重试吗？", "作业解析",
                         MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                         return;

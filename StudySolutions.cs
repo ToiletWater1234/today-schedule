@@ -375,6 +375,37 @@ namespace ReviewWidget
                 16000);
         }
 
+        public static bool CanCheckConnection(ModelSettings settings)
+        {
+            Uri endpoint;
+            return settings.Provider == "DeepSeek" && Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out endpoint) &&
+                endpoint.Scheme == Uri.UriSchemeHttps && endpoint.Host == "api.deepseek.com";
+        }
+
+        public static async Task CheckConnectionAsync(ModelSettings settings)
+        {
+            string key = settings.Key();
+            if (string.IsNullOrWhiteSpace(key))
+                throw new IOException("请先填写 DeepSeek API 密钥。");
+            using (var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            using (var client = new HttpClient(handler))
+            {
+                client.Timeout = TimeSpan.FromSeconds(12);
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                using (var response = await client.GetAsync("https://api.deepseek.com/models"))
+                    await RequireSuccessAsync(response);
+            }
+        }
+
+        public static string DescribeRequestFailure(Exception error)
+        {
+            if (error is IOException) return error.Message;
+            if (error is OperationCanceledException) return "连接模型服务超时，请稍后重试。";
+            if (error is HttpRequestException) return "无法连接模型服务，请检查网络后重试。";
+            if (error is CryptographicException) return "Windows 无法读取本机保存的密钥，请重新填写并保存。";
+            return "模型请求未完成。自动重试已停止，以免重复计费。";
+        }
+
         internal sealed class ModelTurn
         {
             public string Role;
@@ -415,7 +446,7 @@ namespace ReviewWidget
                         else if (deepseek)
                         {
                             string id = await UploadDeepSeekFile(client, file);
-                            parts.Add(responses ? (object)new { type = "input_file", file_id = id } : new { type = "file", file = new { file_id = id } });
+                            parts.Add(DeepSeekFilePart(responses, id));
                         }
                         else
                             parts.Add(responses ? (object)new { type = "input_file", filename = file.Name, file_data = file.DataUrl } :
@@ -456,6 +487,11 @@ namespace ReviewWidget
             return new { type = responses ? "input_text" : "text", text = value };
         }
 
+        internal static object DeepSeekFilePart(bool responses, string id)
+        {
+            return new { type = responses ? "input_file" : "file", file_id = id };
+        }
+
         static async Task<string> UploadDeepSeekFile(HttpClient client, StudyFile file)
         {
             using (var form = new MultipartFormDataContent())
@@ -470,7 +506,7 @@ namespace ReviewWidget
                 form.Add(content, "file", fileName);
                 using (var response = await client.PostAsync("https://api.deepseek.com/files", form))
                 {
-                    await RequireSuccessAsync(response);
+                    await RequireSuccessAsync(response, true);
                     var uploaded = Json().Deserialize<ModelReply>(await response.Content.ReadAsStringAsync());
                     if (uploaded == null || string.IsNullOrWhiteSpace(uploaded.id))
                         throw new IOException("DeepSeek 未返回可用的附件编号。");
@@ -479,30 +515,42 @@ namespace ReviewWidget
             }
         }
 
-        static async Task RequireSuccessAsync(HttpResponseMessage response)
+        internal static async Task RequireSuccessAsync(HttpResponseMessage response, bool uploadingFile = false)
         {
             if (response.IsSuccessStatusCode) return;
             int status = (int)response.StatusCode;
-            string code = null;
+            ModelError details = null;
             try
             {
                 var reply = Json().Deserialize<ModelErrorReply>(await response.Content.ReadAsStringAsync());
-                if (reply != null && reply.error != null) code = reply.error.code;
+                if (reply != null) details = reply.error;
             }
             catch (Exception) { }
+            string code = details == null ? null : details.code;
             if (code == "unsupported_country_region_territory")
                 throw new IOException("模型服务当前不支持此请求所在的国家或地区（HTTP " + status + "）。");
-            if (code == "invalid_api_key")
-                throw new IOException("模型服务判定 API 密钥无效（HTTP " + status + "）。");
+            if (status == 401 || code == "invalid_api_key" || code == "authentication_error")
+                throw new IOException("API 密钥未通过认证（HTTP " + status + "）。请在「设置 → 大模型 API」替换密钥。");
             if (code == "model_not_found")
                 throw new IOException("模型服务找不到所选模型，或当前密钥无权访问（HTTP " + status + "）。");
-            if (status == 401 || status == 403) throw new IOException("模型拒绝访问，请核对服务商、密钥和模型权限（HTTP " + status + "）。");
+            if (status == 403) throw new IOException("模型拒绝访问，请核对服务商、密钥和模型权限（HTTP " + status + "）。");
             if (status == 429) throw new IOException("模型额度不足或请求受限，请检查服务商控制台（HTTP 429）。");
+            if (status == 400)
+            {
+                string detail = details == null ? "" : details.message ?? "";
+                if (Regex.IsMatch(detail, @"context.{0,40}(?:length|limit)|too many tokens", RegexOptions.IgnoreCase))
+                    throw new IOException("题目和附件超出模型可处理的长度（HTTP 400）。");
+                if (uploadingFile)
+                    throw new IOException("DeepSeek 无法接收或解析这份附件（HTTP 400）。可检查文件格式、密码保护或文件是否损坏。");
+                if (Regex.IsMatch(detail, @"file_id|file_data|invalid (?:document|image)|image.{0,24}(?:decode|unsupported)",
+                    RegexOptions.IgnoreCase))
+                    throw new IOException("模型拒绝了题图或附件的引用格式（HTTP 400）。");
+            }
             throw new IOException("模型请求失败（HTTP " + status + "）。");
         }
 
         sealed class ModelErrorReply { public ModelError error { get; set; } }
-        sealed class ModelError { public string code { get; set; } }
+        sealed class ModelError { public string code { get; set; } public string message { get; set; } }
 
         internal static string Answer(ModelReply reply, bool responses)
         {
