@@ -436,12 +436,40 @@ namespace ReviewWidget
 
         static async Task<List<OjContest>> AtContests()
         {
-            var rows = await Get<List<AtContest>>("https://kenkoooo.com/atcoder/resources/contests.json");
-            long now = Epoch(DateTimeOffset.Now);
-            return rows.Where(row => row.start_epoch_second >= now).Select(row => new OjContest
+            return ParseAtContests(await Http.GetStringAsync("https://atcoder.jp/contests/"));
+        }
+
+        internal static List<OjContest> ParseAtContests(string page)
+        {
+            var result = new List<OjContest>();
+            bool found = false;
+            foreach (string group in new[] { "upcoming", "daily" })
             {
-                Judge = AtCoder, Title = row.title, Start = row.start_epoch_second, Url = "https://atcoder.jp/contests/" + row.id
-            }).ToList();
+                var section = Regex.Match(page, "id=[\"']contest-table-" + group +
+                    "[\"'][^>]*>(?<body>.*?)(?:</table>|<hr\\b|</main>)",
+                    RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                if (!section.Success) continue;
+                found = true;
+                foreach (Match row in Regex.Matches(section.Groups["body"].Value, @"<tr\b[^>]*>(?<row>.*?)</tr>",
+                    RegexOptions.IgnoreCase | RegexOptions.Singleline))
+                {
+                    string html = row.Groups["row"].Value;
+                    var time = Regex.Match(html, @"<time\b[^>]*>(?<value>.*?)</time>", RegexOptions.IgnoreCase);
+                    var link = Regex.Match(html, "<a\\s+[^>]*href=[\"'](?<path>/contests/[A-Za-z0-9_-]+)[\"'][^>]*>(?<name>.*?)</a>",
+                        RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                    DateTimeOffset start;
+                    string offset = Regex.Replace(time.Groups["value"].Value.Trim(), @"([+-]\d{2})(\d{2})$", "$1:$2");
+                    if (!link.Success || !DateTimeOffset.TryParseExact(offset, "yyyy-MM-dd HH:mm:sszzz", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out start)) continue;
+                    result.Add(new OjContest
+                    {
+                        Judge = AtCoder, Start = Epoch(start), Url = "https://atcoder.jp" + link.Groups["path"].Value,
+                        Title = System.Net.WebUtility.HtmlDecode(Regex.Replace(link.Groups["name"].Value, "<[^>]*>", "")).Trim()
+                    });
+                }
+            }
+            if (!found) throw new IOException("AtCoder 赛程格式变化。");
+            return result.GroupBy(contest => contest.Url).Select(group => group.First()).ToList();
         }
 
         static async Task<List<SolvedProblem>> CfSolved(string handle, long earliest)
@@ -531,7 +559,6 @@ namespace ReviewWidget
             public string problem_id { get; set; }
         }
         sealed class AtModel { public int? difficulty { get; set; } }
-        sealed class AtContest { public string id { get; set; } public string title { get; set; } public long start_epoch_second { get; set; } }
         sealed class Classification { public int? Rating { get; set; } public string[] Tags { get; set; } }
         sealed class ExtraFeed { public List<SolvedProblem> Submissions { get; set; } public List<OjContest> Contests { get; set; } }
     }

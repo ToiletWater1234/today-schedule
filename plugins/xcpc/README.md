@@ -52,4 +52,4 @@ Codeforces 使用原生 rating 和标签。AtCoder 使用 AtCoder Problems 难�
 
 ## 数据来源
 
-连接方式参考 [XCPC Workstation](https://github.com/lihaoze123/xcpc-workstation)。内置数据源使用 [Codeforces API](https://codeforces.com/apiHelp/methods) 与 [AtCoder Problems API](https://github.com/kenkoooo/AtCoderProblems/blob/main/doc/api.md)。本地数据保存在 `%LOCALAPPDATA%\TodaySchedule\xcpc.json`。
+连接方式参考 [XCPC Workstation](https://github.com/lihaoze123/xcpc-workstation)。数据来源包括 [Codeforces API](https://codeforces.com/apiHelp/methods)、[AtCoder 官方赛历](https://atcoder.jp/contests/)和 [AtCoder Problems API](https://github.com/kenkoooo/AtCoderProblems/blob/main/doc/api.md)。本地数据保存在 `%LOCALAPPDATA%\TodaySchedule\xcpc.json`。
