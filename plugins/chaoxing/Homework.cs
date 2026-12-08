@@ -15,16 +15,15 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace ReviewWidget
 {
-    sealed class HomeworkItem
+    sealed class HomeworkItem : StudyItem
     {
-        public string Title { get; set; }
-        public string Course { get; set; }
         public string Status { get; set; }
         public string Remaining { get; set; }
         public string Link { get; set; }
         public DateTimeOffset? EndsAt { get; private set; }
         public Uri Page { get; private set; }
-        public string Identity
+        double deadlineResolution;
+        public override string Identity
         {
             get
             {
@@ -67,6 +66,7 @@ namespace ReviewWidget
                 HomeworkClient.IsChaoxingPage(link))
                 Page = link;
             double seconds = 0;
+            deadlineResolution = 86400;
             var matches = Countdown.Matches(Remaining ?? "");
             foreach (Match part in matches)
             {
@@ -76,13 +76,27 @@ namespace ReviewWidget
                 switch (part.Groups[2].Value)
                 {
                     case "天": seconds += count * 86400d; break;
-                    case "小时": seconds += count * 3600d; break;
-                    case "分钟": seconds += count * 60d; break;
-                    case "秒": seconds += count; break;
+                    case "小时": seconds += count * 3600d; deadlineResolution = Math.Min(deadlineResolution, 3600); break;
+                    case "分钟": seconds += count * 60d; deadlineResolution = Math.Min(deadlineResolution, 60); break;
+                    case "秒": seconds += count; deadlineResolution = 1; break;
                 }
             }
             if (matches.Count > 0 && seconds < 31622400d)
                 EndsAt = observed.AddSeconds(seconds);
+        }
+
+        internal void RetainDeadline(HomeworkItem previous)
+        {
+            if (!previous.EndsAt.HasValue)
+                return;
+            if (EndsAt.HasValue)
+            {
+                var difference = previous.EndsAt.Value - EndsAt.Value;
+                if (difference.TotalSeconds >= -10 && difference.TotalSeconds < deadlineResolution + 10)
+                    EndsAt = previous.EndsAt;
+            }
+            else if ((Remaining ?? "").Contains("截止") || (Remaining ?? "").Contains("超时"))
+                EndsAt = previous.EndsAt;
         }
 
         public string FormatCountdown(DateTimeOffset now)

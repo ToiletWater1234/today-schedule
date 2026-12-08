@@ -155,6 +155,13 @@ namespace ReviewWidget
         }
     }
 
+    abstract class StudyItem
+    {
+        public string Title { get; set; }
+        public string Course { get; set; }
+        public abstract string Identity { get; }
+    }
+
     sealed class StudyRecord
     {
         public string Status { get; set; }
@@ -229,13 +236,13 @@ namespace ReviewWidget
             WriteJson(Path.Combine(root, "解析设置.json"), value);
         }
 
-        static string Hash(HomeworkItem item)
+        static string Hash(StudyItem item)
         {
             using (var sha = SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(item.Identity))).Replace("-", "").ToLowerInvariant();
         }
 
-        public StudyRecord Load(HomeworkItem item)
+        public StudyRecord Load(StudyItem item)
         {
             string key = Hash(item);
             StudyRecord record;
@@ -247,14 +254,14 @@ namespace ReviewWidget
             return record;
         }
 
-        public void Save(HomeworkItem item, StudyRecord record)
+        public void Save(StudyItem item, StudyRecord record)
         {
             string key = Hash(item);
             WriteJson(Path.Combine(stateFolder, key + ".json"), record);
             loaded[key] = record;
         }
 
-        public string PdfPath(HomeworkItem item)
+        public string PdfPath(StudyItem item)
         {
             Directory.CreateDirectory(OutputFolder);
             string name = string.Concat((item.Title ?? "作业").Select(character =>
@@ -272,7 +279,7 @@ namespace ReviewWidget
             else File.Move(temp, path);
         }
 
-        public static StudyRecord MakeRecord(HomeworkItem item, string model, StudySource source,
+        public static StudyRecord MakeRecord(StudyItem item, string model, StudySource source,
             IEnumerable<StudyFile> files, string response)
         {
             var record = new StudyRecord { Title = item.Title, Course = item.Course, Model = model };
@@ -361,7 +368,22 @@ namespace ReviewWidget
             return html.Append("</body></html>").ToString();
         }
 
-        public static async Task<string> RequestAsync(ModelSettings settings, HomeworkItem item, StudySource source, List<StudyFile> files)
+        public static async Task<string> RequestAsync(ModelSettings settings, StudyItem item, StudySource source, List<StudyFile> files)
+        {
+            return await RequestConversationAsync(settings, SystemPrompt,
+                new List<ModelTurn> { new ModelTurn { Role = "user", Text = "作业：" + item.Title + "\n" + source.PromptText(), Files = files } },
+                16000);
+        }
+
+        internal sealed class ModelTurn
+        {
+            public string Role;
+            public string Text;
+            public List<StudyFile> Files;
+        }
+
+        internal static async Task<string> RequestConversationAsync(ModelSettings settings, string instructions,
+            IEnumerable<ModelTurn> conversation, int maxTokens)
         {
             var endpoint = settings.Address();
             bool responses = endpoint.AbsolutePath.EndsWith("/responses", StringComparison.OrdinalIgnoreCase);
@@ -372,29 +394,37 @@ namespace ReviewWidget
             {
                 client.Timeout = TimeSpan.FromMinutes(4);
                 if (key.Length > 0) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                var parts = new List<object>();
-                parts.Add(TextPart(responses, "作业：" + item.Title + "\n" + source.PromptText()));
-                foreach (var file in files)
+                var messages = new List<object> { new { role = "system", content = (object)instructions } };
+                foreach (var turn in conversation)
                 {
-                    parts.Add(TextPart(responses, string.IsNullOrEmpty(file.Reference) ? "附件：" + file.Name :
-                        "网页题图 " + file.Reference + "（" + file.Name + "）"));
-                    if (file.IsText)
-                        parts.Add(TextPart(responses, file.ReadText()));
-                    else if (file.IsImage)
-                        parts.Add(responses ? (object)new { type = "input_image", image_url = file.DataUrl } :
-                            new { type = "image_url", image_url = new { url = file.DataUrl } });
-                    else if (deepseek)
+                    if (turn.Role == "assistant")
                     {
-                        string id = await UploadDeepSeekFile(client, file);
-                        parts.Add(responses ? (object)new { type = "input_file", file_id = id } : new { type = "file", file = new { file_id = id } });
+                        messages.Add(new { role = turn.Role, content = (object)turn.Text });
+                        continue;
                     }
-                    else
-                        parts.Add(responses ? (object)new { type = "input_file", filename = file.Name, file_data = file.DataUrl } :
-                            new { type = "file", file = new { filename = file.Name, file_data = file.DataUrl } });
+                    var parts = new List<object> { TextPart(responses, turn.Text) };
+                    foreach (var file in turn.Files ?? new List<StudyFile>())
+                    {
+                        parts.Add(TextPart(responses, string.IsNullOrEmpty(file.Reference) ? "附件：" + file.Name :
+                            "网页题图 " + file.Reference + "（" + file.Name + "）"));
+                        if (file.IsText)
+                            parts.Add(TextPart(responses, file.ReadText()));
+                        else if (file.IsImage)
+                            parts.Add(responses ? (object)new { type = "input_image", image_url = file.DataUrl } :
+                                new { type = "image_url", image_url = new { url = file.DataUrl } });
+                        else if (deepseek)
+                        {
+                            string id = await UploadDeepSeekFile(client, file);
+                            parts.Add(responses ? (object)new { type = "input_file", file_id = id } : new { type = "file", file = new { file_id = id } });
+                        }
+                        else
+                            parts.Add(responses ? (object)new { type = "input_file", filename = file.Name, file_data = file.DataUrl } :
+                                new { type = "file", file = new { filename = file.Name, file_data = file.DataUrl } });
+                    }
+                    messages.Add(new { role = turn.Role, content = (object)parts });
                 }
-                var messages = new[] { new { role = "system", content = (object)SystemPrompt }, new { role = "user", content = (object)parts } };
-                object payload = responses ? (object)new { model = settings.Model, input = messages, store = false, max_output_tokens = 16000 } :
-                    new { model = settings.Model, messages = messages, max_tokens = 16000, stream = false };
+                object payload = responses ? (object)new { model = settings.Model, input = messages, store = false, max_output_tokens = maxTokens } :
+                    new { model = settings.Model, messages = messages, max_tokens = maxTokens, stream = false };
                 using (var content = new StringContent(Json().Serialize(payload), Encoding.UTF8, "application/json"))
                 using (var response = await client.PostAsync(endpoint, content))
                 {

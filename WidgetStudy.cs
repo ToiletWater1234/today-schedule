@@ -13,7 +13,6 @@ namespace ReviewWidget
     {
         StudySolutions studyStore;
         ModelSettings studySettings;
-        Button homeworkSettingsButton;
         bool reviewingHomework;
         bool savingStudyPdf;
         bool studySettingsInvalid;
@@ -178,7 +177,7 @@ namespace ReviewWidget
         void StudyViewChanged()
         {
             studyViewVersion++;
-            RenderHomework();
+            Refresh();
         }
 
         async void RunStudyQueue()
@@ -204,7 +203,7 @@ namespace ReviewWidget
                     }
                     else
                     {
-                        item = StudyEnabled ? pendingHomework.FirstOrDefault(value =>
+                        item = StudyEnabled && !plugins.Homework.Hidden ? pendingHomework.FirstOrDefault(value =>
                             !attemptedAutomatic.Contains(value.Identity) && StudySolutions.IsDue(value, now)) : null;
                     }
                     if (item == null)
@@ -308,7 +307,7 @@ namespace ReviewWidget
             }
             var now = DateTimeOffset.Now;
             bool eligible = manualRequest ? StudySolutions.CanGenerateManually(item, now) :
-                StudyEnabled && StudySolutions.IsDue(item, now);
+                StudyEnabled && !plugins.Homework.Hidden && StudySolutions.IsDue(item, now);
             if (!ReferenceEquals(studySettings, settings) || !eligible ||
                 !pendingHomework.Any(value => value.Identity == id))
                 return;
@@ -338,7 +337,7 @@ namespace ReviewWidget
                 await ExportStudyAsync(item, record);
         }
 
-        async Task ExportStudyAsync(HomeworkItem item, StudyRecord record)
+        async Task ExportStudyAsync(StudyItem item, StudyRecord record)
         {
             if (savingStudyPdf || string.IsNullOrWhiteSpace(record.Text))
                 return;

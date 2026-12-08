@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "campus-events",
+  "name": "校园事项",
+  "schedule": "date-or-deadline",
+  "items": [
+    {
+      "id": "library-return",
+      "title": "归还借阅图书",
+      "details": "带上校园卡。",
+      "date": "2026-12-08",
+      "url": "https://example.org/library"
+    }
+  ]
+}

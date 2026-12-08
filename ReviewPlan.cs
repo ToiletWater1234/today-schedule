@@ -174,7 +174,7 @@ namespace ReviewWidget
             return true;
         }
 
-        static XDocument ReadPart(ZipArchive archive, string path)
+        internal static XDocument ReadPart(ZipArchive archive, string path)
         {
             var entry = archive.GetEntry(path);
             if (entry == null)
@@ -183,7 +183,7 @@ namespace ReviewWidget
                 return XDocument.Load(stream);
         }
 
-        static string StringText(XElement node)
+        internal static string StringText(XElement node)
         {
             if (node == null)
                 return "";
@@ -191,7 +191,7 @@ namespace ReviewWidget
                 node.Elements(Sheet + "r").Elements(Sheet + "t")).Select(text => text.Value));
         }
 
-        static string CellValue(XElement cell, string[] strings)
+        internal static string CellValue(XElement cell, string[] strings)
         {
             string value = (string)cell.Element(Sheet + "v") ?? "";
             switch ((string)cell.Attribute("t"))

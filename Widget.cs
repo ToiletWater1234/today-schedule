@@ -51,9 +51,10 @@ namespace ReviewWidget
         readonly Button toggle;
         readonly Button import;
         readonly Button template;
-        readonly Button manage;
         readonly Button add;
-        readonly StackPanel expandedOptions;
+        readonly Button generateSchedule;
+        readonly Button todayTab;
+        readonly WrapPanel expandedOptions;
         readonly Button startupButton;
         readonly TextBlock startupFeedback = Label("", 12, Muted);
         readonly StartupShortcut startup = new StartupShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup),
@@ -61,8 +62,6 @@ namespace ReviewWidget
         readonly TabControl sectionTabs;
         readonly Button homeworkRefresh;
         readonly Button homeworkLogin;
-        readonly DockPanel homeworkBar;
-        readonly TextBlock homeworkStatus = Label("", 13, Accent, true);
         readonly HomeworkClient homework;
         readonly Forms.NotifyIcon tray;
         readonly System.Drawing.Icon trayIcon;
@@ -164,9 +163,11 @@ namespace ReviewWidget
             };
 
             var heading = new DockPanel { LastChildFill = true };
+            var header = new StackPanel();
+            header.Children.Add(heading);
             var banner = new Border
             {
-                Child = heading, Background = Header, CornerRadius = new CornerRadius(12, 12, 0, 0),
+                Child = header, Background = Header, CornerRadius = new CornerRadius(12, 12, 0, 0),
                 Padding = new Thickness(16, 13, 12, 13)
             };
             DockPanel.SetDock(banner, Dock.Top);
@@ -175,21 +176,12 @@ namespace ReviewWidget
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(actions, Dock.Right);
             heading.Children.Add(actions);
-            add = ButtonFor("新增日程");
-            add.Click += AddLocalTask;
-            actions.Children.Add(add);
-            manage = ButtonFor("管理日程");
-            manage.Click += ManagePlans;
-            actions.Children.Add(manage);
-            template = ButtonFor("新建模板");
-            template.Click += CreateTemplate;
-            actions.Children.Add(template);
-            import = ButtonFor("导入 XLSX");
-            import.Click += ImportPlans;
-            actions.Children.Add(import);
-            toggle = ButtonFor("展开");
+            toggle = IconButton("⤢", "展开");
             toggle.Click += (sender, args) => SetExpanded(!expanded);
             actions.Children.Add(toggle);
+            var settings = IconButton("⚙", "设置");
+            settings.Click += ShowSettings;
+            actions.Children.Add(settings);
             var minimize = ButtonFor("−");
             AutomationProperties.SetName(minimize, "最小化到系统托盘");
             minimize.ToolTip = "最小化到系统托盘";
@@ -201,17 +193,32 @@ namespace ReviewWidget
             close.Click += (sender, args) => Close();
             actions.Children.Add(close);
 
-            var caption = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
-            var tabPanel = new FrameworkElementFactory(typeof(TabPanel));
+            var tabsRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 9, 0, 0) };
+            header.Children.Add(tabsRow);
+            todayTab = ButtonFor("今日日程");
+            todayTab.Margin = new Thickness(0, 0, 5, 0);
+            todayTab.Click += (sender, args) => sectionTabs.SelectedIndex = 0;
+            DockPanel.SetDock(todayTab, Dock.Left);
+            tabsRow.Children.Add(todayTab);
+            var pluginStrip = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+            tabsRow.Children.Add(pluginStrip);
+            var tabPanel = new FrameworkElementFactory(typeof(StackPanel));
             tabPanel.SetValue(Panel.IsItemsHostProperty, true);
+            tabPanel.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            var tabScroll = new FrameworkElementFactory(typeof(ScrollViewer));
+            tabScroll.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
+            tabScroll.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+            tabScroll.SetValue(ScrollViewer.FocusableProperty, false);
+            tabScroll.AppendChild(tabPanel);
             sectionTabs = new TabControl
             {
-                Template = new ControlTemplate(typeof(TabControl)) { VisualTree = tabPanel }
+                Template = new ControlTemplate(typeof(TabControl)) { VisualTree = tabScroll }
             };
-            sectionTabs.Items.Add(SectionTab("今日日程"));
-            sectionTabs.Items.Add(SectionTab("作业"));
-            sectionTabs.SelectedIndex = 0;
-            caption.Children.Add(sectionTabs);
+            RebuildPluginTabs(null);
+            pluginStrip.Children.Add(sectionTabs);
+            var addPlugin = IconButton("+", "添加插件");
+            addPlugin.Click += AddPlugin;
+            pluginStrip.Children.Add(addPlugin);
 
             var dateStrip = new Border
             {
@@ -219,47 +226,43 @@ namespace ReviewWidget
                 Padding = new Thickness(0, 5, 0, 0), ToolTip = "拖动小组件"
             };
             dateStrip.MouseLeftButtonDown += (sender, args) => DragMove();
-            caption.Children.Add(dateStrip);
-            heading.Children.Add(caption);
+            heading.Children.Add(dateStrip);
 
-            expandedOptions = new StackPanel
+            expandedOptions = new WrapPanel
             {
-                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(16, 10, 16, 0), Visibility = Visibility.Collapsed
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(11, 10, 16, 0), Visibility = Visibility.Collapsed
             };
+            add = ButtonFor("新增日程");
+            add.Click += AddLocalTask;
+            expandedOptions.Children.Add(add);
+            template = ButtonFor("新建模板");
+            template.Click += CreateTemplate;
+            expandedOptions.Children.Add(template);
+            import = ButtonFor("导入日程XLSX");
+            import.Click += ImportPlans;
+            expandedOptions.Children.Add(import);
+            generateSchedule = ButtonFor("自然语言生成日程");
+            generateSchedule.Click += (sender, args) => ShowScheduleChat(false);
+            expandedOptions.Children.Add(generateSchedule);
             startupFeedback.VerticalAlignment = VerticalAlignment.Center;
             startupFeedback.Visibility = Visibility.Collapsed;
-            expandedOptions.Children.Add(startupFeedback);
             startupButton = ButtonFor("设为开机自启动");
             startupButton.ToolTip = "登录 Windows 后自动打开今日日程";
             startupButton.Click += (sender, args) => ToggleStartup();
-            expandedOptions.Children.Add(startupButton);
             DockPanel.SetDock(expandedOptions, Dock.Top);
             shell.Children.Add(expandedOptions);
 
             homework = new HomeworkClient(this);
             InitializeStudy();
-            homeworkBar = new DockPanel
-            {
-                Margin = new Thickness(16, 10, 16, 9), LastChildFill = true,
-                Visibility = Visibility.Collapsed
-            };
             homeworkRefresh = ButtonFor("刷新");
             homeworkRefresh.Click += async (sender, args) => await RefreshHomeworkAsync();
-            DockPanel.SetDock(homeworkRefresh, Dock.Right);
-            homeworkBar.Children.Add(homeworkRefresh);
-            homeworkSettingsButton = ButtonFor("设置");
-            homeworkSettingsButton.Click += ShowStudySettings;
-            DockPanel.SetDock(homeworkSettingsButton, Dock.Right);
-            homeworkBar.Children.Add(homeworkSettingsButton);
+            expandedOptions.Children.Add(homeworkRefresh);
             homeworkLogin = ButtonFor("登录学习通");
             homeworkLogin.Click += async (sender, args) => await OpenHomeworkAsync(HomeworkClient.ListPage, true);
-            DockPanel.SetDock(homeworkLogin, Dock.Right);
-            homeworkBar.Children.Add(homeworkLogin);
-            homeworkStatus.VerticalAlignment = VerticalAlignment.Center;
-            homeworkBar.Children.Add(homeworkStatus);
-            DockPanel.SetDock(homeworkBar, Dock.Top);
-            shell.Children.Add(homeworkBar);
+            expandedOptions.Children.Add(homeworkLogin);
+            AddXcpcToolbar();
+            expandedOptions.Children.Add(customActions);
 
             progress.Margin = new Thickness(16, 12, 16, 9);
             DockPanel.SetDock(progress, Dock.Top);
@@ -271,17 +274,19 @@ namespace ReviewWidget
             taskList.Margin = new Thickness(16, 0, 16, 7);
             scroll = new ScrollViewer { Content = taskList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             shell.Children.Add(scroll);
-            sectionTabs.SelectionChanged += (sender, args) => SwitchHomework(sectionTabs.SelectedIndex == 1);
+            sectionTabs.SelectionChanged += (sender, args) =>
+            {
+                if (args.Source == sectionTabs) SwitchSection();
+            };
 
             Left = SystemParameters.WorkArea.Right - 380;
             Top = SystemParameters.WorkArea.Top + 24;
             SetExpanded(false);
             SizeChanged += (sender, args) => KeepVisible();
             StateChanged += (sender, args) => { if (WindowState == WindowState.Minimized) MinimizeToTray(); };
-            Activated += (sender, args) => { if (expanded) RefreshStartupLabel(); };
             PreviewKeyDown += (sender, args) =>
             {
-                if (args.Key == Key.Escape && showingHomework)
+                if (args.Key == Key.Escape && selectedPlugin != null)
                 {
                     sectionTabs.SelectedIndex = 0;
                     args.Handled = true;
@@ -302,8 +307,12 @@ namespace ReviewWidget
             timer.Tick += async (sender, args) =>
             {
                 Refresh();
-                if ((showingHomework || StudyEnabled) && !homeworkNeedsLogin && DateTimeOffset.Now >= nextHomeworkRefresh)
+                var feeds = PollPluginsAsync();
+                var training = PollXcpcAsync(false);
+                if (!plugins.Homework.Hidden && !homeworkNeedsLogin && DateTimeOffset.Now >= nextHomeworkRefresh)
                     await RefreshHomeworkAsync();
+                await feeds;
+                await training;
             };
             timer.Start();
             Closed += (sender, args) =>
@@ -340,19 +349,17 @@ namespace ReviewWidget
             double oldLeft = Left;
             double newWidth = Math.Min(value ? 616 : 356, Math.Max(260, area.Width - 24));
             Width = newWidth;
+            ResizePluginTabs();
             if (!double.IsNaN(oldWidth))
                 Left = oldLeft + oldWidth - newWidth;
             scroll.MaxHeight = Math.Max(120, Math.Min(value ? 650 : 292, area.Height - 220));
             expandedOptions.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-            if (value)
-            {
-                startupFeedback.Visibility = Visibility.Collapsed;
-                RefreshStartupLabel();
-            }
             UpdateHeaderActions();
-            toggle.Content = value ? "收起" : "展开";
+            toggle.Content = value ? "⤡" : "⤢";
+            toggle.ToolTip = value ? "收起" : "展开";
+            AutomationProperties.SetName(toggle, (string)toggle.ToolTip);
             scroll.ScrollToTop();
-            lastRender = null;
+            lastRender = lastPluginRender = null;
             Refresh();
             KeepVisible();
         }
@@ -366,13 +373,19 @@ namespace ReviewWidget
 
         void Refresh()
         {
-            var date = ReviewPlan.StudyDate(DateTime.Now);
+            var now = DateTimeOffset.Now;
+            var date = ReviewPlan.StudyDate(now.LocalDateTime);
             dateLabel.Text = date.ToString("M月d日 dddd", Chinese);
             if (saving)
                 return;
             if (showingHomework)
             {
                 RenderHomework();
+                return;
+            }
+            if (selectedPlugin != null)
+            {
+                RenderPlugin(selectedPlugin);
                 return;
             }
 
@@ -411,8 +424,12 @@ namespace ReviewWidget
             }
             var today = schedule.Where(entry => entry.Item2.Date == date).ToList();
             var history = schedule.Where(entry => entry.Item2.Date < date).OrderBy(entry => entry.Item2.Date).ToList();
+            var pluginItems = ScheduleFromPlugins(date, now);
+            var pluginHistory = pluginItems.Where(entry => entry.Historical).ToList();
             ShowFeedback();
             var key = new StringBuilder(date.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+            foreach (var entry in pluginItems)
+                key.Append('\0').Append(entry.Key);
             foreach (var entry in schedule)
             {
                 var task = entry.Item2;
@@ -430,15 +447,20 @@ namespace ReviewWidget
 
             int actionable = today.Count(entry => entry.Item2.CanCheck);
             int finished = today.Count(entry => entry.Item2.CanCheck && entry.Item2.Done);
+            int linked = pluginItems.Count - pluginHistory.Count;
             progress.Text = actionable > 0 ? "已完成 " + finished + " / " + actionable :
-                today.Count == 0 ? "今日无安排" : "今日无需打卡";
+                today.Count > 0 ? "今日无需打卡" : linked == 0 ? "今日无安排" : "";
+            if (linked > 0)
+                progress.Text += (progress.Text.Length == 0 ? "" : " · ") + "插件日程 " + linked + " 项";
             hoveredWorkbook = null;
             taskList.Children.Clear();
-            if (history.Count > 0)
+            foreach (var entry in pluginItems.Where(item => !item.Historical))
+                taskList.Children.Add(entry.Card());
+            if (history.Count + pluginHistory.Count > 0)
             {
                 var header = new Button
                 {
-                    Content = (historyExpanded ? "▾  " : "▸  ") + "历史日程 · " + history.Count + " 项待完成",
+                    Content = (historyExpanded ? "▾  " : "▸  ") + "历史日程 · " + (history.Count + pluginHistory.Count) + " 项待完成",
                     Background = White, BorderBrush = BorderColor, BorderThickness = new Thickness(1),
                     Foreground = Accent, FontWeight = FontWeights.SemiBold, Cursor = Cursors.Hand,
                     Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 8)
@@ -451,12 +473,15 @@ namespace ReviewWidget
                 };
                 taskList.Children.Add(header);
                 if (historyExpanded)
+                {
+                    foreach (var entry in pluginHistory) taskList.Children.Add(entry.Card());
                     foreach (var entry in history)
                         taskList.Children.Add(TaskCard(entry.Item1, entry.Item2, true));
+                }
             }
             else
                 historyExpanded = false;
-            if (today.Count == 0)
+            if (today.Count == 0 && linked == 0)
             {
                 taskList.Children.Add(new Border
                 {
@@ -610,11 +635,17 @@ namespace ReviewWidget
 
         void UpdateHeaderActions()
         {
-            var visibility = expanded && !showingHomework ? Visibility.Visible : Visibility.Collapsed;
+            var visibility = selectedPlugin == null ? Visibility.Visible : Visibility.Collapsed;
             import.Visibility = visibility;
             template.Visibility = visibility;
-            manage.Visibility = visibility;
             add.Visibility = visibility;
+            generateSchedule.Visibility = visibility;
+            homeworkRefresh.Visibility = showingHomework ? Visibility.Visible : Visibility.Collapsed;
+            homeworkLogin.Visibility = showingHomework ? Visibility.Visible : Visibility.Collapsed;
+            UpdateXcpcToolbar();
+            UpdateCustomToolbar();
+            todayTab.Background = selectedPlugin == null ? Paint("#F0E5BC") : HeaderButton;
+            todayTab.Foreground = selectedPlugin == null ? Ink : White;
         }
 
         void RefreshStartupLabel()
@@ -656,27 +687,9 @@ namespace ReviewWidget
             startupFeedback.Visibility = Visibility.Visible;
         }
 
-        async void SwitchHomework(bool show)
-        {
-            if (showingHomework == show)
-                return;
-            showingHomework = show;
-            hoveredWorkbook = null;
-            progress.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-            homeworkBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            UpdateHeaderActions();
-            lastRender = null;
-            lastHomeworkRender = null;
-            scroll.ScrollToTop();
-            if (show)
-                await RefreshHomeworkAsync();
-            else
-                Refresh();
-        }
-
         async Task RefreshHomeworkAsync()
         {
-            if (refreshingHomework || openingHomeworkPage)
+            if (plugins.Homework.Hidden || refreshingHomework || openingHomeworkPage)
             {
                 RenderHomework();
                 return;
@@ -688,9 +701,19 @@ namespace ReviewWidget
             {
                 var items = await homework.ReadAsync();
                 homeworkNeedsLogin = items == null;
+                if (items != null)
+                {
+                    var previous = pendingHomework.ToLookup(item => item.Identity, StringComparer.Ordinal);
+                    foreach (var item in items)
+                    {
+                        var prior = previous[item.Identity].FirstOrDefault();
+                        if (prior != null) item.RetainDeadline(prior);
+                    }
+                }
                 pendingHomework.Clear();
                 if (items != null)
-                    pendingHomework.AddRange(items);
+                    pendingHomework.AddRange(items.OrderBy(item => item.EndsAt ?? DateTimeOffset.MaxValue)
+                        .ThenBy(item => item.Title, StringComparer.CurrentCulture));
                 if (items != null && StudyEnabled)
                     RunStudyQueue();
             }
@@ -710,7 +733,7 @@ namespace ReviewWidget
             {
                 refreshingHomework = false;
                 nextHomeworkRefresh = DateTimeOffset.Now.AddSeconds(60);
-                RenderHomework();
+                Refresh();
             }
         }
 
@@ -726,11 +749,12 @@ namespace ReviewWidget
             catch (Exception)
             {
                 homeworkError = "无法打开学习通页面，请稍后重试。";
-                RenderHomework();
+                if (showingHomework) RenderHomework();
+                else SetMessage(homeworkError, true);
                 return;
             }
             finally { openingHomeworkPage = false; }
-            if (showingHomework)
+            if (!plugins.Homework.Hidden)
                 await RefreshHomeworkAsync();
         }
 
@@ -740,9 +764,7 @@ namespace ReviewWidget
                 return;
             var now = DateTimeOffset.Now;
             homeworkRefresh.IsEnabled = !refreshingHomework;
-            homeworkSettingsButton.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            homeworkLogin.Visibility = homeworkNeedsLogin ? Visibility.Visible : Visibility.Collapsed;
-            homeworkStatus.Text = refreshingHomework && pendingHomework.Count == 0 ? "正在读取学习通…" :
+            progress.Text = refreshingHomework && pendingHomework.Count == 0 ? "正在读取学习通…" :
                 homeworkNeedsLogin ? "学习通作业" : "待提交 " + pendingHomework.Count + " 项";
             feedback.Text = homeworkError ?? "";
             feedback.Foreground = ErrorColor;
@@ -756,7 +778,7 @@ namespace ReviewWidget
             taskList.Children.Clear();
             if (pendingHomework.Count == 0)
             {
-                var hint = refreshingHomework ? "" : homeworkNeedsLogin ? "登录后会自动读取待提交作业。" :
+                var hint = refreshingHomework ? "" : homeworkNeedsLogin ? "展开后可登录学习通并同步作业。" :
                     homeworkError == null ? "当前没有待提交的作业。" : "";
                 if (hint.Length != 0)
                 {
@@ -797,7 +819,7 @@ namespace ReviewWidget
                 Template = HomeworkCardTemplate, ToolTip = "打开学习通作业页面"
             };
             AutomationProperties.SetName(card, "打开作业 " + item.Title);
-            card.Click += async (sender, args) => await OpenHomeworkAsync(item.Page, false, item);
+            card.Click += (sender, args) => OpenPluginPage(item.Page);
             return AddStudyActions(item, card);
         }
 
@@ -831,10 +853,7 @@ namespace ReviewWidget
             }
             saving = true;
             taskList.IsEnabled = false;
-            import.IsEnabled = false;
-            template.IsEnabled = false;
-            manage.IsEnabled = false;
-            add.IsEnabled = false;
+            expandedOptions.IsEnabled = false;
             toggle.IsEnabled = false;
             SetMessage("正在写入 " + plan.Course + "…", false);
             var worker = new Thread(() =>
@@ -848,10 +867,7 @@ namespace ReviewWidget
                 {
                     saving = false;
                     taskList.IsEnabled = true;
-                    import.IsEnabled = true;
-                    template.IsEnabled = true;
-                    manage.IsEnabled = true;
-                    add.IsEnabled = true;
+                    expandedOptions.IsEnabled = true;
                     toggle.IsEnabled = true;
                     SetMessage(error ?? (done ? "已同步到 " + plan.Course : "已取消完成并同步到 " + plan.Course), error != null);
                     Refresh();
@@ -1286,6 +1302,16 @@ namespace ReviewWidget
             };
         }
 
+        static Button IconButton(string icon, string description)
+        {
+            var button = ButtonFor(icon);
+            button.FontSize = 17;
+            button.MinWidth = 32;
+            button.ToolTip = description;
+            AutomationProperties.SetName(button, description);
+            return button;
+        }
+
         static TabItem SectionTab(string label)
         {
             var border = new FrameworkElementFactory(typeof(Border), "TabSurface");
@@ -1311,7 +1337,8 @@ namespace ReviewWidget
             return new TabItem
             {
                 Header = label, Template = template, Background = HeaderButton, Foreground = HeaderMuted,
-                MinWidth = 76, MinHeight = 31, Margin = new Thickness(0, 0, 5, 0),
+                MinWidth = 72, MaxWidth = 94, MinHeight = 31, Margin = new Thickness(0, 0, 5, 0),
+                ToolTip = label,
                 FontSize = 13, FontWeight = FontWeights.SemiBold, Cursor = Cursors.Hand
             };
         }
