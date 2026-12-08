@@ -2,7 +2,18 @@
 
 ## 使用
 
-展开 XCPC 标签后，点「绑定OJ」，填入 Codeforces、AtCoder 的公开用户名。可同时绑定两个站，支持补充一个自建的 HTTPS 数据源。小组件读取 AC 记录。竞赛列表显示未来七天的公开线上比赛，点击打开对应 OJ 页面。页面上的刷新按钮可立即同步，平时每十分钟同步一次。读取失败时保留已有缓存，并显示失败来源。
+展开 XCPC 标签后点「绑定OJ」，按下表填账号，可以同时绑定多个平台。点击「保存并同步」开始读取。
+
+| 平台 | 绑定方式 |
+| --- | --- |
+| Codeforces、AtCoder | 公开用户名。 |
+| QOJ | 用户名或个人主页链接，例如 https://qoj.ac/user/profile/Qingyu 。也可点「登录QOJ」。关闭登录窗口后，小组件会从站点的已登录菜单识别账号并填入。尚未绑定时自动保存账号并同步；已绑定其他账号时核对后点「保存并同步」。 |
+| 洛谷 | 数字 UID 或个人主页链接。需在洛谷允许查看公开过题列表。 |
+| 牛客竞赛 | 数字 UID 或竞赛个人主页链接。公开提交列表可直接同步；需要登录时，点「登录牛客」。 |
+
+「绑定OJ」里，各平台 ID 下方分别显示个人提交、赛历的同步状态和上次成功时间。个人提交需要绑定账号，公开赛历来自站点的比赛公告。同步成功且没有记录时显示 0。XCPC 主界面显示未来七天的公开比赛和刷题计划，点击比赛可以打开平台网页。平时每十分钟同步，读取失败时保留上次成功结果。
+
+提交记录默认覆盖最近七天。导入刷题计划后，会同时覆盖计划需要的较早记录。账号下方的「查看通过记录」显示最近 20 道题。洛谷公开过题列表缺少通过日期，首次同步只建立基线。后续新增题按发现时间显示，只有能确认整个观察间隔在计划开始之后时，才进入刷题计数。
 
 从「刷题模板」保存 [training-template.xlsx](training-template.xlsx)，或通过「自然语言生成日程」与当前配置的模型商量区间、数量、专题和难度。确认预览后，选择保存并导入。已有工作簿可用「导入刷题计划XLSX」。
 
@@ -33,11 +44,15 @@
 
 Codeforces 使用原生 rating 和标签。AtCoder 使用 AtCoder Problems 难度估计，低于 400 的原始模型分使用 400×exp((分数−400)/400) 转成公开显示尺度。两个分数体系保留各自单位。Codeforces 的 trees 和 dp 并存时视作树形 DP。
 
+洛谷沿用站点公开的难度档位，QOJ 和牛客有原生难度时分别按 0–10 档和 1–5 星读取。填写刷题计划的 OJ 列可指定标尺，例如 Luogu（或“洛谷”）、QOJ、Nowcoder（或“牛客”）。
+
 在有未达标的专项目标、站点缺少可信难度或无法匹配所需标签时，已配置模型会尝试根据公开题面、题名和标签补齐。每轮最多处理三道，分类尝试记录在本地并避免自动重复请求。题面和标签可能由模型服务接收，调用可能计费。模型给出的难度与专题是估计。没有足够材料的题仍能计入符合条件的总量，缺失的专项条件等核验后才计入。
 
 ## 扩展 OJ 接口
 
-在「绑定OJ」里配置托管的 HTTPS JSON 地址。接口负责把上游数据整理成以下格式。提交数组仅提供已通过记录，当前实现读取服务返回的可见完整窗口。时间为 Unix 秒，URL 使用 HTTPS，平台名应与计划的 OJ 列一致。
+内置五站以外的 OJ 可使用扩展数据源。普通个人主页、提交页和比赛页地址无法直接作为数据源。
+
+如果已经有适配服务，请在「绑定OJ」粘贴服务给出的 HTTPS JSON 地址。自建时，可在该窗口点「复制接口示例」，把下方结构作为接口的返回格式，用脚本从自己的 OJ 账号读取数据并填充。小组件每次同步时对该地址发出 GET 请求。提交数组只放已通过记录，时间使用 Unix 秒，URL 使用 HTTPS，平台名应与计划的 OJ 列一致。尚未搭建适配服务时，将此项留空即可。
 
 ```json
 {
@@ -52,4 +67,4 @@ Codeforces 使用原生 rating 和标签。AtCoder 使用 AtCoder Problems 难�
 
 ## 数据来源
 
-连接方式参考 [XCPC Workstation](https://github.com/lihaoze123/xcpc-workstation)。数据来源包括 [Codeforces API](https://codeforces.com/apiHelp/methods)、[AtCoder 官方赛历](https://atcoder.jp/contests/)和 [AtCoder Problems API](https://github.com/kenkoooo/AtCoderProblems/blob/main/doc/api.md)。本地数据保存在 `%LOCALAPPDATA%\TodaySchedule\xcpc.json`。
+连接方式参考 [XCPC Workstation](https://github.com/lihaoze123/xcpc-workstation) 与其 [OJ 插件目录](https://github.com/lihaoze123/xcpc-plugins)。数据来源包括 [Codeforces API](https://codeforces.com/apiHelp/methods)、[AtCoder 官方赛历](https://atcoder.jp/contests/)、[AtCoder Problems API](https://github.com/kenkoooo/AtCoderProblems/blob/main/doc/api.md)、[QOJ](https://qoj.ac/contests)、[洛谷比赛](https://www.luogu.com.cn/contest/list)和[牛客竞赛](https://ac.nowcoder.com/acm/contest/vip-index)。本地数据保存在 `%LOCALAPPDATA%\TodaySchedule\xcpc.json`。QOJ 和牛客的登录会话由本机 WebView2 保存。

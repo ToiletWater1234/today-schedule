@@ -176,7 +176,7 @@ namespace ReviewWidget
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(actions, Dock.Right);
             heading.Children.Add(actions);
-            toggle = IconButton("⤢", "展开");
+            toggle = IconButton("", "展开");
             toggle.Click += (sender, args) => SetExpanded(!expanded);
             actions.Children.Add(toggle);
             var settings = IconButton("⚙", "设置");
@@ -355,7 +355,7 @@ namespace ReviewWidget
             scroll.MaxHeight = Math.Max(120, Math.Min(value ? 650 : 292, area.Height - 220));
             expandedOptions.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
             UpdateHeaderActions();
-            toggle.Content = value ? "⤡" : "⤢";
+            toggle.Content = ExpandIcon(value);
             toggle.ToolTip = value ? "收起" : "展开";
             AutomationProperties.SetName(toggle, (string)toggle.ToolTip);
             scroll.ScrollToTop();
@@ -1310,6 +1310,19 @@ namespace ReviewWidget
             button.ToolTip = description;
             AutomationProperties.SetName(button, description);
             return button;
+        }
+
+        static UIElement ExpandIcon(bool expanded)
+        {
+            string arrows = expanded
+                ? "M 3,3 L 7,7 M 3,7 H 7 V 3 M 15,15 L 11,11 M 15,11 H 11 V 15"
+                : "M 7,7 L 3,3 M 3,7 V 3 H 7 M 11,11 L 15,15 M 11,15 H 15 V 11";
+            return new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(arrows), Width = 18, Height = 18,
+                Stroke = White, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+            };
         }
 
         static TabItem SectionTab(string label)
