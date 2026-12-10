@@ -15,6 +15,8 @@
         };
     });
     return {
+        RequiresLogin: Boolean(document.querySelector("#loginBtn") &&
+            document.querySelector("#phone, #pwd, #uname")),
         Valid: rows.some(row => row.Title && row.Status)
             || (list !== null && rows.length === 0)
             || /暂无作业|暂无数据|没有作业/.test(document.body?.innerText ?? ""),

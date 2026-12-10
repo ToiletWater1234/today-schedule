@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -45,6 +46,8 @@ namespace ReviewWidget
         public static List<HomeworkItem> Read(string json, DateTimeOffset observed)
         {
             var snapshot = new JavaScriptSerializer().Deserialize<HomeworkSnapshot>(json);
+            if (snapshot != null && snapshot.RequiresLogin)
+                return null;
             if (snapshot == null || !snapshot.Valid || snapshot.Rows == null)
                 throw new InvalidDataException("学习通作业列表格式有变化，暂时无法读取。");
             return snapshot.Rows.Where(item => !string.IsNullOrWhiteSpace(item.Title) &&
@@ -117,6 +120,7 @@ namespace ReviewWidget
     sealed class HomeworkSnapshot
     {
         public bool Valid { get; set; }
+        public bool RequiresLogin { get; set; }
         public List<HomeworkItem> Rows { get; set; }
     }
 
@@ -169,17 +173,28 @@ namespace ReviewWidget
                 Configure(controller.CoreWebView2, false);
             }
 
-            var web = controller.CoreWebView2;
+            return await ReadListPageAsync(controller.CoreWebView2);
+        }
+
+        static async Task<List<HomeworkItem>> ReadListPageAsync(CoreWebView2 web)
+        {
             var result = await NavigateAsync(web, () => web.Navigate(ListPage.AbsoluteUri));
             Uri address;
             if (!Uri.TryCreate(web.Source, UriKind.Absolute, out address))
                 throw new IOException("暂时无法打开学习通作业页。");
-            if (address.Host.Equals("passport2.chaoxing.com", StringComparison.OrdinalIgnoreCase))
+            if (IsLoginPage(address))
                 return null;
             if (!result.IsSuccess || !SameListPage(address))
                 throw new IOException("暂时无法打开学习通作业页，可点击刷新重试。");
             var observed = DateTimeOffset.Now;
             return HomeworkItem.Read(await web.ExecuteScriptAsync(ReadScript("ReadHomework.js")), observed);
+        }
+
+        static bool IsLoginPage(Uri address)
+        {
+            return IsChaoxingPage(address) && (address.Host == "passport2.chaoxing.com" ||
+                address.Host == "passport.chaoxing.com" || address.Host == "passport2-api.chaoxing.com" ||
+                address.AbsolutePath.IndexOf("/login", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         static async Task<CoreWebView2NavigationCompletedEventArgs> NavigateAsync(CoreWebView2 web, Action navigate)
@@ -431,8 +446,31 @@ namespace ReviewWidget
             {
                 Owner = owner, Title = signIn ? "学习通登录" : "学习通作业",
                 Width = Math.Min(1000, area.Width - 30), Height = Math.Min(730, area.Height - 30),
-                Content = browser, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterScreen
+                ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
+            TextBlock loginStatus = null;
+            Button verify = null;
+            Button back = null;
+            if (signIn)
+            {
+                var layout = new DockPanel();
+                var tools = new DockPanel { Margin = new Thickness(12, 8, 12, 8), LastChildFill = true };
+                verify = new Button { Content = "登录完成，刷新作业", Padding = new Thickness(10, 4, 10, 4) };
+                DockPanel.SetDock(verify, Dock.Right);
+                tools.Children.Add(verify);
+                back = new Button { Content = "返回学习通登录页", Padding = new Thickness(10, 4, 10, 4),
+                    Margin = new Thickness(0, 0, 6, 0) };
+                DockPanel.SetDock(back, Dock.Right);
+                tools.Children.Add(back);
+                loginStatus = new TextBlock { Text = "正在打开学习通登录页…", TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+                tools.Children.Add(loginStatus);
+                DockPanel.SetDock(tools, Dock.Top);
+                layout.Children.Add(tools);
+                layout.Children.Add(browser);
+                dialog.Content = layout;
+            }
+            else dialog.Content = browser;
             browserWindow = dialog;
             var closed = new TaskCompletionSource<bool>();
             dialog.Closed += (sender, args) =>
@@ -448,25 +486,48 @@ namespace ReviewWidget
                 if (closed.Task.IsCompleted)
                     return;
                 var web = browser.CoreWebView2;
-                Configure(web, true);
                 if (signIn)
                 {
-                    web.NavigationCompleted += (sender, args) =>
+                    var status = loginStatus;
+                    var check = verify;
+                    Action closeOnSync = () => dialog.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        Uri current;
-                        if (args.IsSuccess && Uri.TryCreate(web.Source, UriKind.Absolute, out current) && SameListPage(current))
-                            dialog.Dispatcher.BeginInvoke(new Action(() => { if (dialog.IsVisible) dialog.Close(); }));
+                        if (dialog.IsVisible) dialog.Close();
+                    }));
+                    ConfigureLoginWindow(web, env, dialog, status, closeOnSync);
+                    back.Click += (sender, args) => web.Navigate(ListPage.AbsoluteUri);
+                    check.Click += async (sender, args) =>
+                    {
+                        check.IsEnabled = false;
+                        status.Text = "正在确认作业页可以读取…";
+                        CoreWebView2Controller session = null;
+                        try
+                        {
+                            session = await HiddenControllerAsync();
+                            Configure(session.CoreWebView2, false);
+                            if (await ReadListPageAsync(session.CoreWebView2) != null)
+                                closeOnSync();
+                            else status.Text = "学习通还未登录。请在下方完成登录，再点击刷新作业。";
+                        }
+                        catch (Exception) { status.Text = "暂时无法读取作业页。完成站点登录后，可以再试一次。"; }
+                        finally
+                        {
+                            if (session != null) session.Close();
+                            check.IsEnabled = true;
+                        }
                     };
                 }
-                else if (item != null)
+                else
                 {
-                    web.NavigationCompleted += async (sender, args) =>
-                    {
-                        if (!args.IsSuccess || QuestionsOpened == null)
-                            return;
-                        try { QuestionsOpened(item, await ExtractQuestionsAsync(web)); }
-                        catch (Exception) { }
-                    };
+                    Configure(web, true);
+                    if (item != null)
+                        web.NavigationCompleted += async (sender, args) =>
+                        {
+                            if (!args.IsSuccess || QuestionsOpened == null)
+                                return;
+                            try { QuestionsOpened(item, await ExtractQuestionsAsync(web)); }
+                            catch (Exception) { }
+                        };
                 }
                 web.Navigate(address.AbsoluteUri);
                 await closed.Task;
@@ -478,6 +539,84 @@ namespace ReviewWidget
                 dialog.Close();
                 throw;
             }
+        }
+
+        internal static bool IsInteractiveLoginAddress(Uri address)
+        {
+            return address.AbsoluteUri == "about:blank" ||
+                (address.Scheme == Uri.UriSchemeHttps && address.IsDefaultPort && address.UserInfo.Length == 0 &&
+                 address.Host.Length > 0);
+        }
+
+        static void ConfigureLoginWindow(CoreWebView2 web, CoreWebView2Environment env, Window window,
+            TextBlock status, Action closeOnSync)
+        {
+            web.Settings.IsWebMessageEnabled = false;
+            web.Settings.AreHostObjectsAllowed = false;
+            web.NavigationStarting += (sender, args) =>
+            {
+                Uri address;
+                args.Cancel = !Uri.TryCreate(args.Uri, UriKind.Absolute, out address) || !IsInteractiveLoginAddress(address);
+                if (args.Cancel) status.Text = "该登录地址不可用。可返回学习通并改用手机号、验证码或扫码登录。";
+                else if (address.Scheme == Uri.UriSchemeHttps)
+                {
+                    status.Text = "当前登录站点 " + address.IdnHost;
+                    if (window.Title.StartsWith("学习通登录验证", StringComparison.Ordinal))
+                        window.Title = "学习通登录验证 · " + address.IdnHost;
+                }
+            };
+            web.NavigationCompleted += async (sender, args) =>
+            {
+                Uri address;
+                if (!args.IsSuccess)
+                {
+                    if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                        status.Text = "登录页暂时无法加载。可返回学习通登录页后重试。";
+                    return;
+                }
+                if (!Uri.TryCreate(web.Source, UriKind.Absolute, out address) || !SameListPage(address)) return;
+                try
+                {
+                    if (HomeworkItem.Read(await web.ExecuteScriptAsync(ReadScript("ReadHomework.js")), DateTimeOffset.Now) != null)
+                        closeOnSync();
+                }
+                catch (Exception) { status.Text = "已返回作业页。可点击「登录完成，刷新作业」确认同步。"; }
+            };
+            web.NewWindowRequested += async (sender, args) =>
+            {
+                args.Handled = true;
+                Uri address;
+                if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out address) || !IsInteractiveLoginAddress(address))
+                {
+                    status.Text = "该登录弹窗地址不可用。可改用学习通的其他登录方式。";
+                    return;
+                }
+                var deferral = args.GetDeferral();
+                var browser = new WebView2();
+                var popup = new Window
+                {
+                    Owner = window, Content = browser, Title = "学习通登录验证",
+                    Width = window.Width, Height = window.Height,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner
+                };
+                bool closed = false;
+                popup.Closed += (s, e) => { closed = true; browser.Dispose(); };
+                try
+                {
+                    popup.Show();
+                    await browser.EnsureCoreWebView2Async(env);
+                    if (closed) return;
+                    ConfigureLoginWindow(browser.CoreWebView2, env, popup, status, closeOnSync);
+                    browser.CoreWebView2.WindowCloseRequested += (s, e) => popup.Close();
+                    args.NewWindow = browser.CoreWebView2;
+                }
+                catch (Exception)
+                {
+                    status.Text = "无法打开登录弹窗。可改用学习通的其他登录方式。";
+                    if (!closed) popup.Close();
+                }
+                finally { deferral.Complete(); }
+            };
         }
 
         static void Configure(CoreWebView2 web, bool allowPageLinks)

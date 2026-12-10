@@ -2,7 +2,13 @@
 
 今日日程是 Windows WPF 桌面小组件。核心标签固定提供日程，插件提供栏目、操作和日程条目。
 
-Windows x64 压缩包可在 [GitHub Releases](https://github.com/ToiletWater1234/today-schedule/releases/tag/v1.0.2) 下载。解压整个目录后打开 `TodaySchedule.exe`。
+Windows x64 压缩包可在 [GitHub Releases](https://github.com/ToiletWater1234/today-schedule/releases/tag/v1.0.3) 下载。解压整个目录后打开 `TodaySchedule.exe`。
+
+## v1.0.3 学习通登录兼容性修复
+
+- 支持学校统一认证的 HTTPS 跳转。登录验证弹窗保留与原窗口的关联。
+- 新增「登录完成，刷新作业」，确认登录会话能读取作业后再关闭登录窗口。
+- 缺少 WebView2 Runtime 时，显示所需组件的提示。
 
 ## v1.0.2 学习通附件解析修复
 

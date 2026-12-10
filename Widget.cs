@@ -746,9 +746,11 @@ namespace ReviewWidget
             {
                 await homework.ShowPageAsync(page, signIn, StudyConfigured ? item : null);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                homeworkError = "无法打开学习通页面，请稍后重试。";
+                homeworkError = ex is Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException
+                    ? "请先安装 Microsoft Edge WebView2 运行时，再登录学习通。"
+                    : "无法打开学习通页面，请稍后重试。";
                 if (showingHomework) RenderHomework();
                 else SetMessage(homeworkError, true);
                 return;
