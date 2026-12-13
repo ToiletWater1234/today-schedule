@@ -197,7 +197,7 @@ namespace ReviewWidget
                 address.AbsolutePath.IndexOf("/login", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
-        static async Task<CoreWebView2NavigationCompletedEventArgs> NavigateAsync(CoreWebView2 web, Action navigate)
+        static async Task<CoreWebView2NavigationCompletedEventArgs> NavigateAsync(CoreWebView2 web, Action navigate, int timeoutSeconds = 25)
         {
             var pageLoaded = new TaskCompletionSource<CoreWebView2NavigationCompletedEventArgs>();
             EventHandler<CoreWebView2NavigationCompletedEventArgs> completed =
@@ -206,7 +206,7 @@ namespace ReviewWidget
             try
             {
                 navigate();
-                if (await Task.WhenAny(pageLoaded.Task, Task.Delay(TimeSpan.FromSeconds(25))) != pageLoaded.Task)
+                if (await Task.WhenAny(pageLoaded.Task, Task.Delay(TimeSpan.FromSeconds(timeoutSeconds))) != pageLoaded.Task)
                 {
                     web.Stop();
                     throw new IOException("学习通连接超时，可点击刷新重试。");
@@ -229,6 +229,33 @@ namespace ReviewWidget
             }
             hidden.IsVisible = false;
             return hidden;
+        }
+
+        static bool IsAnswerPage(Uri page)
+        {
+            return IsChaoxingPage(page) &&
+                Regex.IsMatch(page.AbsolutePath, @"/work/(?:phone/dohomework|dowork|dohomeworknew)/?$", RegexOptions.IgnoreCase);
+        }
+
+        public async Task<Uri> ResolveSubmissionPageAsync(Uri entry)
+        {
+            if (!IsChaoxingPage(entry) ||
+                !Regex.IsMatch(entry.AbsolutePath, @"/(?:android/mtaskmsgspecial|work/phone/task-work)/?$", RegexOptions.IgnoreCase))
+                return entry;
+            CoreWebView2Controller preview = null;
+            try
+            {
+                preview = await HiddenControllerAsync();
+                var web = preview.CoreWebView2;
+                Configure(web, false);
+                if (!(await NavigateAsync(web, () => web.Navigate(entry.AbsoluteUri), 8)).IsSuccess)
+                    return entry;
+                var page = await ExtractQuestionsAsync(web);
+                Uri resume;
+                return Uri.TryCreate(page.ResumePage, UriKind.Absolute, out resume) && IsAnswerPage(resume) ? resume : entry;
+            }
+            catch (Exception) { return entry; }
+            finally { if (preview != null) preview.Close(); }
         }
 
         public async Task<StudySource> ReadQuestionsAsync(HomeworkItem item)

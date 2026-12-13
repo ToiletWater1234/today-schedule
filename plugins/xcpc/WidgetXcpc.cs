@@ -19,6 +19,7 @@ namespace ReviewWidget
         Task xcpcSync;
         List<TrainingProgress> xcpcProgress;
         int xcpcRevision;
+        bool xcpcContestsExpanded;
         bool triedQojRecovery;
         Action updateOjBindingStatus;
 
@@ -331,18 +332,46 @@ namespace ReviewWidget
             if (lastPluginRender == key) return;
             lastPluginRender = key;
             taskList.Children.Clear();
-            foreach (var contest in range)
+            if (range.Count > 0) taskList.Children.Add(ContestCard(range[0]));
+            if (range.Count > 1)
             {
-                var card = LinkedCard(contest.Judge, contest.Title ?? "线上比赛",
-                    XcpcClient.FromEpoch(contest.Start).ToLocalTime().ToString("M月d日 HH:mm", Chinese));
-                var link = XcpcClient.Page(contest.Url);
-                if (link != null) card.Click += (sender, args) => OpenPluginPage(link);
-                taskList.Children.Add(card);
+                var more = new StackPanel { Margin = new Thickness(0, 7, 0, 0) };
+                foreach (var contest in range.Skip(1))
+                    more.Children.Add(ContestCard(contest));
+                string expandLabel = "展开更多比赛（" + (range.Count - 1) + " 场）";
+                const string collapseLabel = "收起更多比赛";
+                var expander = new Expander
+                {
+                    Header = xcpcContestsExpanded ? collapseLabel : expandLabel,
+                    Content = more, IsExpanded = xcpcContestsExpanded,
+                    Foreground = Accent, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 7)
+                };
+                expander.Expanded += (sender, args) =>
+                {
+                    xcpcContestsExpanded = true;
+                    expander.Header = collapseLabel;
+                };
+                expander.Collapsed += (sender, args) =>
+                {
+                    xcpcContestsExpanded = false;
+                    expander.Header = expandLabel;
+                };
+                taskList.Children.Add(expander);
             }
+            else xcpcContestsExpanded = false;
             var plans = CachedXcpcProgress().ToList();
             if (plans.Count > 0) AddDetail(taskList, "刷题计划", Accent, true, 10);
             foreach (var result in plans)
                 taskList.Children.Add(TrainingCard(result));
+        }
+
+        FrameworkElement ContestCard(OjContest contest)
+        {
+            var card = LinkedCard(contest.Judge, contest.Title ?? "线上比赛",
+                XcpcClient.FromEpoch(contest.Start).ToLocalTime().ToString("M月d日 HH:mm", Chinese));
+            var link = XcpcClient.Page(contest.Url);
+            if (link != null) card.Click += (sender, args) => OpenPluginPage(link);
+            return card;
         }
 
         void UpdateOjStatus(string source, Tuple<TextBlock, TextBlock, Button> row, string draft)

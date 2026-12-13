@@ -175,7 +175,8 @@ namespace ReviewWidget
             {
                 Tuple.Create("管理日程", new RoutedEventHandler(ManagePlans)),
                 Tuple.Create("管理插件", new RoutedEventHandler(ManagePlugins)),
-                Tuple.Create("大模型 API", new RoutedEventHandler(ShowStudySettings))
+                Tuple.Create("大模型 API", new RoutedEventHandler(ShowStudySettings)),
+                Tuple.Create("主题与配色", new RoutedEventHandler(ShowThemeSettings))
             })
             {
                 var button = ButtonFor(entry.Item1);
@@ -215,7 +216,7 @@ namespace ReviewWidget
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             body.Children.Add(buttons);
             var hide = ButtonFor("隐藏");
-            var remove = ButtonFor("移除", Paint("#F5E4DB"), ErrorColor);
+            var remove = ButtonFor("移除", DangerBackground, ErrorColor);
             var close = ButtonFor("关闭");
             close.IsCancel = true;
             buttons.Children.Add(hide);
@@ -353,7 +354,7 @@ namespace ReviewWidget
                     openedQuestions.TryGetValue(item.Identity, out opened) && opened.NonQuestion && !opened.HasInput;
                 var view = ViewSolution(record, noQuestions ? "此作业无需题目解析。" : "解析 PDF 尚未生成。");
                 var submit = new MenuItem { Header = "去提交", IsEnabled = item.Page != null };
-                submit.Click += (sender, args) => OpenPluginPage(item.Page);
+                submit.Click += async (sender, args) => await OpenHomeworkSubmissionAsync(item);
                 return new[] { view, submit };
             });
             return card;

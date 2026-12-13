@@ -2,7 +2,13 @@
 
 今日日程是 Windows WPF 桌面小组件。核心标签固定提供日程，插件提供栏目、操作和日程条目。
 
-Windows x64 压缩包可在 [GitHub Releases](https://github.com/ToiletWater1234/today-schedule/releases/tag/v1.0.3) 下载。解压整个目录后打开 `TodaySchedule.exe`。
+Windows x64 压缩包可在 [GitHub Releases](https://github.com/ToiletWater1234/today-schedule/releases/tag/v1.1) 下载。解压整个目录后打开 `TodaySchedule.exe`。
+
+## v1.1 主题、作业入口和比赛列表
+
+- 齿轮设置新增「主题与配色」，提供四套预设和调色盘。普通黑灰文字与白色卡片底色固定，窗口不透明度可在 35%–100% 之间调节。保存后重启仍生效。
+- 点击学习通作业卡片或「去提交」，已开始的普通作业会优先打开官方答题页。未开始或限时作业仍会打开学习通原入口。
+- XCPC 默认显示未来七天内最早开赛的一场，其余比赛可按开赛时间展开查看。
 
 ## v1.0.3 学习通登录兼容性修复
 

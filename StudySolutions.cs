@@ -29,6 +29,7 @@ namespace ReviewWidget
         public bool Blocked { get; set; }
         public bool NonQuestion { get; set; }
         public string Next { get; set; }
+        public string ResumePage { get; set; }
         public int QuestionTotal { get; set; }
         public int QuestionPage { get; set; }
         public string PageAddress { get; set; }

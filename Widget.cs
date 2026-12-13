@@ -27,15 +27,20 @@ namespace ReviewWidget
     {
         static readonly Brush Ink = Paint("#142B30");
         static readonly Brush Muted = Paint("#486169");
-        static readonly Brush Accent = Paint("#106450");
-        static readonly Brush Surface = Paint("#F1F6F4");
+        static readonly Brush Accent = WidgetPalette.Brush("Accent");
+        static readonly Brush Surface = WidgetPalette.Brush("Surface");
         static readonly Brush White = Brushes.White;
-        static readonly Brush Hover = Paint("#DFEDE6");
-        static readonly Brush BorderColor = Paint("#D8E5E0");
-        static readonly Brush Header = Paint("#173F43");
-        static readonly Brush HeaderButton = Paint("#2A5154");
-        static readonly Brush HeaderMuted = Paint("#D1E8E1");
-        static readonly Brush ErrorColor = Paint("#93381E");
+        static readonly Brush Hover = WidgetPalette.Brush("Hover");
+        static readonly Brush BorderColor = WidgetPalette.Brush("Border");
+        static readonly Brush Header = WidgetPalette.Brush("Header");
+        static readonly Brush HeaderButton = WidgetPalette.Brush("Button");
+        static readonly Brush HeaderMuted = WidgetPalette.Brush("HeaderText");
+        static readonly Brush ButtonText = WidgetPalette.Brush("ButtonText");
+        static readonly Brush ActiveTab = WidgetPalette.Brush("ActiveTab");
+        static readonly Brush TabHover = WidgetPalette.Brush("TabHover");
+        static readonly Brush ErrorColor = WidgetPalette.Brush("Error");
+        static readonly Brush DangerBackground = WidgetPalette.Brush("Danger");
+        static readonly Brush DangerHover = WidgetPalette.Brush("DangerHover");
         static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
         static readonly ControlTemplate HomeworkCardTemplate = CreateHomeworkCardTemplate();
 
@@ -80,6 +85,7 @@ namespace ReviewWidget
         bool refreshingHomework;
         bool homeworkNeedsLogin;
         bool openingHomeworkPage;
+        bool openingHomeworkSubmission;
         string homeworkError;
         DateTimeOffset nextHomeworkRefresh;
         string lastHomeworkRender;
@@ -131,6 +137,8 @@ namespace ReviewWidget
             UseLayoutRounding = true;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.Manual;
+            themeSettings = WidgetPalette.Read(themePath);
+            ApplyTheme(themeSettings);
 
             importList = Path.Combine(DataDirectory, "imports.txt");
             try
@@ -644,8 +652,8 @@ namespace ReviewWidget
             homeworkLogin.Visibility = showingHomework ? Visibility.Visible : Visibility.Collapsed;
             UpdateXcpcToolbar();
             UpdateCustomToolbar();
-            todayTab.Background = selectedPlugin == null ? Paint("#F0E5BC") : HeaderButton;
-            todayTab.Foreground = selectedPlugin == null ? Ink : White;
+            todayTab.Background = selectedPlugin == null ? ActiveTab : HeaderButton;
+            todayTab.Foreground = selectedPlugin == null ? Ink : ButtonText;
         }
 
         void RefreshStartupLabel()
@@ -760,6 +768,14 @@ namespace ReviewWidget
                 await RefreshHomeworkAsync();
         }
 
+        async Task OpenHomeworkSubmissionAsync(HomeworkItem item)
+        {
+            if (openingHomeworkSubmission || item.Page == null) return;
+            openingHomeworkSubmission = true;
+            try { OpenPluginPage(await homework.ResolveSubmissionPageAsync(item.Page)); }
+            finally { openingHomeworkSubmission = false; }
+        }
+
         void RenderHomework()
         {
             if (!showingHomework)
@@ -821,7 +837,7 @@ namespace ReviewWidget
                 Template = HomeworkCardTemplate, ToolTip = "打开学习通作业页面"
             };
             AutomationProperties.SetName(card, "打开作业 " + item.Title);
-            card.Click += (sender, args) => OpenPluginPage(item.Page);
+            card.Click += async (sender, args) => await OpenHomeworkSubmissionAsync(item);
             return AddStudyActions(item, card);
         }
 
@@ -991,7 +1007,7 @@ namespace ReviewWidget
                 Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 12, 0, 0)
             };
-            var remove = ButtonFor("删除日程", Paint("#F5E4DB"), ErrorColor);
+            var remove = ButtonFor("删除日程", DangerBackground, ErrorColor);
             var close = ButtonFor("关闭");
             close.IsCancel = true;
             actions.Children.Add(remove);
@@ -1124,7 +1140,7 @@ namespace ReviewWidget
                 Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 15, 0, 0)
             };
-            var accept = ButtonFor(confirm, Paint("#F5E4DB"), ErrorColor);
+            var accept = ButtonFor(confirm, DangerBackground, ErrorColor);
             var decline = ButtonFor(cancel);
             bool? result = null;
             accept.Click += (sender, args) => { result = true; dialog.Close(); };
@@ -1294,12 +1310,12 @@ namespace ReviewWidget
             foreach (var property in new[] { IsMouseOverProperty, IsKeyboardFocusedProperty })
             {
                 var highlight = new Trigger { Property = property, Value = true };
-                highlight.Setters.Add(new Setter(BackgroundProperty, background == null ? Accent : Paint("#F0D7CB")));
+                highlight.Setters.Add(new Setter(BackgroundProperty, background == null ? Accent : DangerHover));
                 template.Triggers.Add(highlight);
             }
             return new Button
             {
-                Content = label, Foreground = foreground ?? White, Background = background ?? HeaderButton, Template = template,
+                Content = label, Foreground = foreground ?? ButtonText, Background = background ?? HeaderButton, Template = template,
                 Margin = new Thickness(5, 0, 0, 0), MinHeight = 30, FontSize = 12, Cursor = Cursors.Hand
             };
         }
@@ -1322,7 +1338,7 @@ namespace ReviewWidget
             return new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse(arrows), Width = 18, Height = 18,
-                Stroke = White, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
+                Stroke = ButtonText, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
             };
         }
@@ -1342,10 +1358,10 @@ namespace ReviewWidget
             var template = new ControlTemplate(typeof(TabItem)) { VisualTree = border };
 
             var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(Border.BackgroundProperty, Paint("#3A6262"), "TabSurface"));
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, TabHover, "TabSurface"));
             template.Triggers.Add(hover);
             var active = new Trigger { Property = Selector.IsSelectedProperty, Value = true };
-            active.Setters.Add(new Setter(Border.BackgroundProperty, Paint("#F0E5BC"), "TabSurface"));
+            active.Setters.Add(new Setter(Border.BackgroundProperty, ActiveTab, "TabSurface"));
             active.Setters.Add(new Setter(TextElement.ForegroundProperty, Ink, "TabSurface"));
             template.Triggers.Add(active);
 

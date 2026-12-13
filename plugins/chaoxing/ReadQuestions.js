@@ -117,17 +117,25 @@
     }
     const visible = clean(document.body?.innerText);
     const isTimed = /限时|考试|答题时长|作答时长|答题用时|开始后.*计时|倒计时/.test(visible);
-    if (!next && !isTimed && /\/work\/phone\/task-work\/?$/i.test(location.pathname)) {
+    let resumePage = "";
+    if (!isTimed && /\/work\/phone\/task-work\/?$/i.test(location.pathname)) {
         const entry = [...document.querySelectorAll("button,input[type='button'],a")].find(element =>
             /^(开始答题|继续答题)$/.test(clean(element.value || element.textContent)));
         if (entry) {
+            const resuming = clean(entry.value || entry.textContent) === "继续答题";
+            const href = urlFor(entry.getAttribute("href"));
+            if (resuming && href && /\/work\/(?:phone\/dohomework|dowork|dohomeworknew)\/?$/i.test(href.pathname))
+                resumePage = href.href;
             for (const script of document.querySelectorAll("script:not([src])")) {
                 const target = /location\.origin\s*\+\s*_CP_\s*\+\s*(['"])(\/work\/phone\/doHomeWork\?[^'"\r\n]+)\1/i
                     .exec(script.textContent);
                 if (!target) continue;
                 const path = location.pathname.split("/work/")[0] + target[2];
                 const url = urlFor(path);
-                if (url) next = url.href;
+                if (url) {
+                    if (!next) next = url.href;
+                    if (resuming && !resumePage) resumePage = url.href;
+                }
                 break;
             }
         }
@@ -161,7 +169,7 @@
     return {
         Questions: questions, Attachments: [...attachments.values()], Description: description,
         Blocked: blocked || questions.some(value => value.includes("[图无法读取]")), NonQuestion: pureFile,
-        Next: next, QuestionTotal: Number(card?.[2] || declaredTotal?.[1] || 0),
+        Next: next, ResumePage: resumePage, QuestionTotal: Number(card?.[2] || declaredTotal?.[1] || 0),
         QuestionPage: Number(card?.[1] || 0), PageAddress: pageAddress
     };
 })();
